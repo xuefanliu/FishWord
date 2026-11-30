@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Text;
+using System.Windows.Controls.Primitives;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -16,9 +17,11 @@ using FishWord.Core.Scheduling;
 using FishWord.Infrastructure.Data;
 using Application = System.Windows.Application;
 using Button = System.Windows.Controls.Button;
+using CancelEventArgs = System.ComponentModel.CancelEventArgs;
 using Clipboard = System.Windows.Clipboard;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MessageBox = System.Windows.MessageBox;
+using RichTextBox = System.Windows.Controls.RichTextBox;
 
 namespace FishWord.App;
 
@@ -36,6 +39,7 @@ public partial class MainWindow : Window
     private string _today = "";
     private IReadOnlyList<Word>? _bookWords;
     private List<KnownWordRow>? _knownWords;
+    private List<KnownWordRow>? _learnedWords;
     private string _knownTab = "user"; // 熟词来源 tab：'user' / 'system'（我的熟词在左，默认选中）
 
     private int _currentGoal;
@@ -109,11 +113,34 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
+    /// <summary>只读文本框自动高度：内容换行时撑开（TextBlock 才有自动布局，TextBox 需手动同步）。</summary>
+    private static void BindAutoHeight(System.Windows.Controls.Primitives.TextBoxBase tb)
+    {
+        tb.SizeChanged += (_, _) => Sync();
+        tb.TextChanged += (_, _) => tb.Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background, new Action(Sync));
+        Sync();
+
+        void Sync()
+        {
+            double h = tb.ExtentHeight + 2;
+            if (h > 6 && Math.Abs(h - tb.Height) > 0.5)
+                tb.Height = h;
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
         {
             ResourceLocator.EnsureUserData(); // 首启把种子 db/音频复制到用户数据目录（幂等）
+            BindAutoHeight(SpellingText);
+            BindAutoHeight(MorphText);
+            BindAutoHeight(MeaningText);
+            BindAutoHeight(DervText);
+            BindAutoHeight(RootText);
+            BindAutoHeight(EtymologyText);
+            BindAutoHeight(FamilyText);
             string? db = ResourceLocator.Find("resources/fishword.db");
             if (db is null)
             {
@@ -133,10 +160,10 @@ public partial class MainWindow : Window
             InitializeBasic505();
             RegisterHotKeyFromSettings();
             StartDayTimer();
-            InitContextMenu();
             InitTrayIcon();
             ApplyTheme(_progressRepo.GetSetting("theme") ?? "dark");
             UpdateThemeButtons();
+            RestoreWindowSize();
 
             ShowHome();
         }
@@ -304,6 +331,7 @@ public partial class MainWindow : Window
         HomeView.Visibility = Visibility.Collapsed;
         StudyView.Visibility = Visibility.Collapsed;
         KnownView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         BookSelectView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Visible;
         ProgressText.Text = "";
@@ -349,6 +377,7 @@ public partial class MainWindow : Window
         HomeView.Visibility = Visibility.Visible;
         StudyView.Visibility = Visibility.Collapsed;
         KnownView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Collapsed;
         BookSelectView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Collapsed;
@@ -398,11 +427,12 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>按当前目标裁剪后的「有效待背词数」（与 StartStudy 的队列裁剪逻辑一致）：
+    /// <summary>按「当前组」目标裁剪后的有效待背词数（与 StartStudy 的队列裁剪逻辑一致）：
+    /// completed 是当日累计完成数，`completed % goal` 才是当前组内已完成数（跨组正确）；
     /// 进行中（pass 1/2）优先保留、未开始（pass 0）补足剩余名额，超出的不计入。</summary>
     private static int EffectiveRemainingCount(IReadOnlyDictionary<int, int> passes, int goal, int completed)
     {
-        int need = Math.Max(0, goal - completed);
+        int need = Math.Max(0, goal - completed % goal);
         int inProgress = passes.Count(p => p.Value is 1 or 2);
         int kept = Math.Min(inProgress, need);
         int fresh = passes.Count(p => p.Value == 0);
@@ -419,6 +449,7 @@ public partial class MainWindow : Window
         StudyView.Visibility = Visibility.Visible;
         HomeView.Visibility = Visibility.Collapsed;
         KnownView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Collapsed;
         BookSelectView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Visible;
@@ -436,7 +467,14 @@ public partial class MainWindow : Window
 
         int completed = passes.Count(p => p.Value >= 3);
 
-        // 队列组装：今日实际要背的量 = goal − 已完成（用户中途调小目标时按新目标裁剪队列，
+        // 「当前组」口径（跨组正确）：
+        //   completedInGroup = 当前组内已完成数（completed 是当日累计，取模即组内完成数）；
+        //   need = 当前组还差多少个（裁剪队列用）——修复「再来一组后学一半退出，
+        //   再进来队列被误裁、重新挑词」的 bug（原 goal − completed 在跨组后为负，全裁）。
+        int completedInGroup = completed % goal;
+        int need = Math.Max(0, goal - completedInGroup);
+
+        // 队列组装：今日实际要背的量 = 当前组 goal − 组内已完成（用户中途调小目标时按新目标裁剪队列，
         // 修复「10 改 5 后仍背到 10」的问题）。
         //   - 进行中的词（pass 1/2）优先保留：更接近完成的排前面；
         //   - 未开始（pass 0）按顺序补足剩余名额，多余的释放（与词书切换的释放逻辑一致）；
@@ -453,7 +491,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            int need = Math.Max(0, goal - completed);
             foreach (var kv in passes.Where(p => p.Value == 2)
                      .Concat(passes.Where(p => p.Value == 1)))
             {
@@ -478,12 +515,12 @@ public partial class MainWindow : Window
 
         // 需要补的新词数：
         //   - 再来一组：追加一整组 goal 个；
-        //   - 否则：补满"当前组"到 goal（等价 goal - (completed%goal) - 学习中 - 未开始）。
-        //     用 goal*(completed/goal+1) - 队列词数 表达：切换词书删掉了 pass=0 占位词，
-        //     补词数会自动增大，把空位换成新词书的词；多组时按"当前组"而非累计队列算。
+        //   - 否则：补满"当前组"到 goal = goal − 组内未完成数 − 组内已完成数
+        //     （切换词书删掉 pass=0 占位词后，组内未完成数变小，补词数自动增大换新词书的词）。
+        int unfinished = passes.Count(p => p.Value < 3);
         int newWords = extraGroup
             ? goal
-            : Math.Max(0, goal * (completed / goal + 1) - passes.Count);
+            : Math.Max(0, goal - unfinished - completedInGroup);
 
         int added = 0;
         foreach (var w in bookWords)
@@ -519,7 +556,9 @@ public partial class MainWindow : Window
         _scheduler.Seed(queue);
 
         _currentGoal = goal;
-        _completed = completed;
+        // 进度按「当前组」口径显示（completed 为当日累计；恰好完成一组时取模为 0，归一化为 goal）
+        int groupDone = completedInGroup == 0 && completed > 0 ? goal : completedInGroup;
+        _completed = groupDone;
         ProgressText.Text = $"{_completed}/{goal}";
         BubbleProgressText.Text = ProgressText.Text;
         ShowNext();
@@ -564,6 +603,7 @@ public partial class MainWindow : Window
         StudyView.Visibility = Visibility.Visible;
         HomeView.Visibility = Visibility.Collapsed;
         KnownView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Collapsed;
         BookSelectView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Visible;
@@ -583,6 +623,7 @@ public partial class MainWindow : Window
         StudyView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Collapsed;
         BookSelectView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Visible;
         ProgressText.Text = "";
     }
@@ -591,6 +632,46 @@ public partial class MainWindow : Window
     {
         _knownWords = _progressRepo!.GetKnownWords(_knownTab).Select(w => new KnownWordRow(w)).ToList();
         KnownList.ItemsSource = _knownWords;
+    }
+
+    private void LearnedWords_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshLearnedWords();
+        LearnedView.Visibility = Visibility.Visible;
+        HomeView.Visibility = Visibility.Collapsed;
+        StudyView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = Visibility.Collapsed;
+        BookSelectView.Visibility = Visibility.Collapsed;
+        KnownView.Visibility = Visibility.Collapsed;
+        BackButton.Visibility = Visibility.Visible;
+        ProgressText.Text = "";
+    }
+
+    private void RefreshLearnedWords()
+    {
+        _learnedWords = _progressRepo!.GetLearnedWords().Select(w => new KnownWordRow(w)).ToList();
+        LearnedList.ItemsSource = _learnedWords;
+        LearnedTitleText.Text = $"已学单词（{_learnedWords.Count}）";
+    }
+
+    /// <summary>已学列表手风琴：点击展开/收起，一次只展开一个。</summary>
+    private void LearnedRow_Toggle(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: KnownWordRow row } && _learnedWords is not null)
+        {
+            bool expand = !row.IsExpanded;
+            foreach (var r in _learnedWords)
+                r.IsExpanded = false;
+            row.IsExpanded = expand;
+        }
+    }
+
+    private void LearnedAudio_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: KnownWordRow row })
+        {
+            PlayWordAudio(row.Word);
+        }
     }
 
     /// <summary>手风琴：点击单词区展开，再次点击收起，一次只展开一个。</summary>
@@ -773,6 +854,7 @@ public partial class MainWindow : Window
         HomeView.Visibility = Visibility.Collapsed;
         StudyView.Visibility = Visibility.Collapsed;
         KnownView.Visibility = Visibility.Collapsed;
+        LearnedView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Collapsed;
         BackButton.Visibility = Visibility.Visible;
         ProgressText.Text = "";
@@ -848,7 +930,7 @@ public partial class MainWindow : Window
         // 词根（主词根 + 同根词；词根=单词本身 或 无同根词时整个板块隐藏，宁缺毋滥）
         _hasRoot = false;
         RootText.Text = "";
-        FamilyText.Text = "";
+        FamilyText.Document = new FlowDocument { PagePadding = new Thickness(0), FontSize = 11 };
         if (w.RootId > 0)
         {
             var root = _wordRepo!.GetRoot(w.RootId);
@@ -883,59 +965,13 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(ContentScroller.ScrollToTop), DispatcherPriority.Loaded);
     }
 
-    /// <summary>学习面板右键菜单：复制单词 / 释义 / 例句（悬浮窗文本默认不可选中，用菜单提供复制）。</summary>
-    private void InitContextMenu()
-    {
-        var menu = new ContextMenu();
-
-        var copyWord = new MenuItem { Header = "复制单词" };
-        copyWord.Click += (_, _) => CopyText(_wordById.TryGetValue(_currentWordId, out var w) ? w.Spelling : null);
-        menu.Items.Add(copyWord);
-
-        var copyMeaning = new MenuItem { Header = "复制释义" };
-        copyMeaning.Click += (_, _) => CopyText(MeaningText.Text);
-        menu.Items.Add(copyMeaning);
-
-        var copyExamples = new MenuItem { Header = "复制例句" };
-        copyExamples.Click += (_, _) => CopyExamples();
-        menu.Items.Add(copyExamples);
-
-        ContentScroller.ContextMenu = menu;
-    }
-
-    private void CopyText(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return;
-        try
-        {
-            // 移除显示层注入的软连字符（U+00AD），保证复制出来的文本干净
-            Clipboard.SetText(text.Replace("\u00AD", ""));
-        }
-        catch
-        {
-            // 剪贴板被其他进程占用时忽略
-        }
-    }
-
-    private void CopyExamples()
-    {
-        if (!_wordById.TryGetValue(_currentWordId, out var w))
-            return;
-        var lines = w.Examples
-            .Where(e => !string.IsNullOrWhiteSpace(e.En))
-            .Select(e => string.IsNullOrWhiteSpace(e.Cn) ? e.En! : $"{e.En}\n{e.Cn}")
-            .ToList();
-        if (lines.Count > 0)
-            CopyText(string.Join("\n\n", lines));
-    }
 
     /// <summary>同根词串记：主词根 + 同族单词列表（排除自身）。</summary>
-    /// <summary>同根词列表：派生去重后每词一行，单词内的词根高亮；无同根词时整个词根板块隐藏。</summary>
+    /// <summary>同根词列表：派生去重后每词一行，单词内的词根高亮（RichTextBox 保留高亮且可选中复制）；无同根词时整个词根板块隐藏。</summary>
     private void BuildRootFamily(Word w, string root)
     {
         _hasRoot = false;
-        FamilyText.Inlines.Clear();
+        FamilyText.Document = new FlowDocument { PagePadding = new Thickness(0), FontSize = 11 };
 
         var family = _wordRepo!.GetWordsByRoot(w.RootId, w.Id);
         if (family.Count == 0)
@@ -954,36 +990,38 @@ public partial class MainWindow : Window
         var highlight = GetBrush("Brush.Highlight");
         var muted = GetBrush("Brush.Text.Muted");
 
+        var para = new Paragraph { Margin = new Thickness(0) };
         bool first = true;
         foreach (var f in shown)
         {
             if (!first)
-                FamilyText.Inlines.Add(new LineBreak());
+                para.Inlines.Add(new LineBreak());
             first = false;
 
             // 单词部分：词根在单词里的位置高亮
             int idx = f.Spelling.IndexOf(root, StringComparison.OrdinalIgnoreCase);
             if (idx >= 0)
             {
-                FamilyText.Inlines.Add(new Run(f.Spelling[..idx]));
-                FamilyText.Inlines.Add(new Run(f.Spelling.Substring(idx, root.Length))
+                para.Inlines.Add(new Run(f.Spelling[..idx]));
+                para.Inlines.Add(new Run(f.Spelling.Substring(idx, root.Length))
                 {
                     Foreground = highlight,
                     FontWeight = FontWeights.Bold,
                 });
-                FamilyText.Inlines.Add(new Run(f.Spelling[(idx + root.Length)..]));
+                para.Inlines.Add(new Run(f.Spelling[(idx + root.Length)..]));
             }
             else
             {
-                FamilyText.Inlines.Add(new Run(f.Spelling));
+                para.Inlines.Add(new Run(f.Spelling));
             }
 
             // 词性 + 首段释义（弱色）
             var def = f.Definitions.FirstOrDefault();
             string meaning = FirstMeaningSegment(def?.MeaningCn ?? "");
             if (meaning.Length > 0)
-                FamilyText.Inlines.Add(new Run("  " + meaning) { Foreground = muted });
+                para.Inlines.Add(new Run("  " + meaning) { Foreground = muted });
         }
+        FamilyText.Document.Blocks.Add(para);
 
         _hasRoot = true;
     }
@@ -1127,7 +1165,7 @@ public partial class MainWindow : Window
     /// <summary>构造例句列表：每条例句「·」悬挂缩进，当前单词加粗高亮（含词形变化）。</summary>
     private void BuildExamplesList(Word w)
     {
-        ExamplesList.Items.Clear();
+        ExamplesList.Children.Clear();
         var examples = w.Examples.Where(e => !string.IsNullOrWhiteSpace(e.En)).ToList();
         _hasExample = examples.Count > 0;
         if (!_hasExample)
@@ -1142,61 +1180,58 @@ public partial class MainWindow : Window
         var body = string.Join(soft, Regex.Escape(w.Spelling).Select(c => c.ToString()));
         var pattern = new Regex($@"\b{body}\w*\b", RegexOptions.IgnoreCase);
 
+        var style = (Style)FindResource("SelectableRichStyle");
         foreach (var ex in examples)
         {
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var dot = new TextBlock
+            var doc = new FlowDocument
             {
-                Text = "·",
+                PagePadding = new Thickness(0),
                 FontSize = 12,
                 Foreground = normalFg,
-                Margin = new Thickness(0, 0, 6, 0),
-                VerticalAlignment = VerticalAlignment.Top,
             };
-            Grid.SetColumn(dot, 0);
-            row.Children.Add(dot);
 
-            var panel = new StackPanel();
-            Grid.SetColumn(panel, 1);
-
-            // 英文例句：长词注入软连字符（断行时自动用连字符拆词填满行尾），目标单词高亮加粗
-            var enTb = new TextBlock
+            // 英文例句：「·」悬挂缩进；长词注入软连字符断词；目标单词高亮加粗
+            var enPara = new Paragraph
             {
-                FontSize = 12,
-                Foreground = normalFg,
-                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(11, 0, 0, 5),
+                TextIndent = -11, // 悬挂缩进：· 突出左缘，折行对齐文本
             };
+            enPara.Inlines.Add(new Run("· "));
             string en = InsertSoftHyphens(ex.En!);
             int last = 0;
             foreach (Match m in pattern.Matches(en))
             {
                 if (m.Index > last)
-                    enTb.Inlines.Add(new Run(en[last..m.Index]));
-                enTb.Inlines.Add(new Run(m.Value) { Foreground = highlight, FontWeight = FontWeights.Bold });
+                    enPara.Inlines.Add(new Run(en[last..m.Index]));
+                enPara.Inlines.Add(new Run(m.Value) { Foreground = highlight, FontWeight = FontWeights.Bold });
                 last = m.Index + m.Length;
             }
             if (last < en.Length)
-                enTb.Inlines.Add(new Run(en[last..]));
-            panel.Children.Add(enTb);
+                enPara.Inlines.Add(new Run(en[last..]));
+            doc.Blocks.Add(enPara);
 
-            // 中文翻译（有则显示）
+            // 中文翻译（有则显示，同悬挂缩进）
             if (!string.IsNullOrWhiteSpace(ex.Cn))
             {
-                panel.Children.Add(new TextBlock
+                var cnPara = new Paragraph
                 {
-                    Text = ex.Cn,
+                    Margin = new Thickness(11, 0, 0, 5),
+                    TextIndent = -11,
                     FontSize = 11,
                     Foreground = cnFg,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 1, 0, 0),
-                });
+                };
+                cnPara.Inlines.Add(new Run(ex.Cn));
+                doc.Blocks.Add(cnPara);
             }
 
-            row.Children.Add(panel);
-            ExamplesList.Items.Add(row);
+            var rtb = new RichTextBox
+            {
+                Style = style,
+                Document = doc,
+                Margin = new Thickness(0, 0, 0, 2),
+            };
+            BindAutoHeight(rtb);
+            ExamplesList.Children.Add(rtb);
         }
     }
 
@@ -1499,11 +1534,109 @@ public partial class MainWindow : Window
 
     private void SetCollapsed(bool collapsed)
     {
-        ExpandedView.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        ExpandedScaler.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         CollapsedView.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
-        Width = collapsed ? 46 : 240;
-        Height = collapsed ? 46 : 320;
+        ResizeHandleTL.Visibility = ResizeHandleTR.Visibility =
+            ResizeHandleBL.Visibility = ResizeHandleBR.Visibility =
+                collapsed ? Visibility.Collapsed : Visibility.Visible;
+        Width = collapsed ? 46 : _expandedWidth;
+        Height = collapsed ? 46 : _expandedHeight;
     }
+
+    // ---- 窗口等比缩放（高分屏适配：拖角放大/缩小，内容随 Viewbox 等比缩放） ----
+
+    private const double BaseWidth = 240;   // 展开态设计基准尺寸（ExpandedView 240×320）
+    private const double BaseHeight = 320;
+    private const double MinScaleWidth = 120;  // 缩放下限（约半尺寸，内容等比变小）
+    private double _expandedWidth = BaseWidth;   // 用户缩放后的展开态尺寸（会话内记忆）
+    private double _expandedHeight = BaseHeight;
+
+    /// <summary>拖角等比例缩放窗口：宽度主导（高度按 4:3 基准比），锚定拖动角的对角。
+    /// 范围：120×160（可缩小）~ 屏幕工作区 85%。</summary>
+    private void ApplyProportionalResize(double newWidth, bool anchorRight, bool anchorBottom)
+    {
+        double maxW = SystemParameters.WorkArea.Width * 0.85;
+        double maxH = SystemParameters.WorkArea.Height * 0.85;
+        double w = Math.Clamp(newWidth, MinScaleWidth, maxW);
+        double h = w * BaseHeight / BaseWidth;
+        if (h > maxH)
+        {
+            h = maxH;
+            w = h * BaseWidth / BaseHeight;
+        }
+
+        double dw = Width - w;
+        double dh = Height - h;
+        Width = w;
+        Height = h;
+        if (!anchorRight)
+            Left += dw; // 左边界移动时补偿位置，右边界锚定
+        if (!anchorBottom)
+            Top += dh;  // 上边界移动时补偿位置，下边界锚定
+
+        _expandedWidth = w;
+        _expandedHeight = h;
+    }
+
+    private void ResizeBR_DragDelta(object sender, DragDeltaEventArgs e) =>
+        ApplyProportionalResize(Width + e.HorizontalChange, anchorRight: true, anchorBottom: true);
+
+    private void ResizeBL_DragDelta(object sender, DragDeltaEventArgs e) =>
+        ApplyProportionalResize(Width - e.HorizontalChange, anchorRight: false, anchorBottom: true);
+
+    private void ResizeTR_DragDelta(object sender, DragDeltaEventArgs e) =>
+        ApplyProportionalResize(Width + e.HorizontalChange, anchorRight: true, anchorBottom: false);
+
+    private void ResizeTL_DragDelta(object sender, DragDeltaEventArgs e) =>
+        ApplyProportionalResize(Width - e.HorizontalChange, anchorRight: false, anchorBottom: false);
+
+    /// <summary>拖动结束：把窗口尺寸持久化到 settings（重启恢复）。</summary>
+    private void Resize_DragCompleted(object sender, DragCompletedEventArgs e) => SaveWindowSize();
+
+    /// <summary>持久化展开态窗口尺寸（缩放结束与窗口关闭时调用）。</summary>
+    private void SaveWindowSize()
+    {
+        try
+        {
+            _progressRepo?.SetSetting("window_width", Math.Round(_expandedWidth).ToString());
+            _progressRepo?.SetSetting("window_height", Math.Round(_expandedHeight).ToString());
+        }
+        catch
+        {
+            // 保存失败不影响功能
+        }
+    }
+
+    /// <summary>启动时恢复上次的窗口尺寸（合法范围校验）。</summary>
+    private void RestoreWindowSize()
+    {
+        try
+        {
+            if (_progressRepo is null)
+                return;
+            if (!double.TryParse(_progressRepo.GetSetting("window_width"), out var w) ||
+                !double.TryParse(_progressRepo.GetSetting("window_height"), out var h))
+                return;
+
+            double maxW = SystemParameters.WorkArea.Width * 0.85;
+            double maxH = SystemParameters.WorkArea.Height * 0.85;
+            w = Math.Clamp(w, MinScaleWidth, maxW);
+            h = Math.Clamp(h, MinScaleWidth * BaseHeight / BaseWidth, maxH);
+            // 等比基准校正（宽高若被上限截断，按宽度主导归一）
+            h = Math.Min(h, w * BaseHeight / BaseWidth);
+
+            _expandedWidth = w;
+            _expandedHeight = h;
+            Width = w;
+            Height = h;
+        }
+        catch
+        {
+            // 恢复失败保持默认尺寸
+        }
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e) => SaveWindowSize();
 
     private void Close_Click(object sender, RoutedEventArgs e) => SetCollapsed(true); // 收起为气泡（退出程序唯一入口：托盘菜单「退出」）
 

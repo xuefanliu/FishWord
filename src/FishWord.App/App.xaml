@@ -9,6 +9,43 @@
                 <ResourceDictionary Source="Themes/Dark.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- 窗口四角缩放手柄：完全透明（只保留命中区域与缩放光标，不显示方块） -->
+            <Style x:Key="ResizeHandleStyle" TargetType="Thumb">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Thumb">
+                            <Rectangle Fill="Transparent"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 只读可选中文本框（替代 TextBlock，支持鼠标选中 + Ctrl+C 复制） -->
+            <Style x:Key="SelectableTextStyle" TargetType="TextBox">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="IsReadOnlyCaretVisible" Value="True"/>
+                <Setter Property="CaretBrush" Value="Transparent"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            </Style>
+
+            <!-- 只读可选中富文本（替代 TextBlock.Inlines：保留词根/单词高亮的同时可选中复制） -->
+            <Style x:Key="SelectableRichStyle" TargetType="RichTextBox">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="CaretBrush" Value="Transparent"/>
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="VerticalScrollBarVisibility" Value="Hidden"/>
+                <Setter Property="HorizontalScrollBarVisibility" Value="Hidden"/>
+            </Style>
+
             <!-- 详情页内容 Tab 按钮：透明底弱字，选中态由代码切换背景高亮（圆角色块） -->
             <Style x:Key="DetailTabButtonStyle" TargetType="Button">
                 <Setter Property="FontSize" Value="11"/>

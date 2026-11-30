@@ -9,6 +9,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         KeyDown="Window_KeyDown"
+        Closing="Window_Closing"
         ResizeMode="NoResize"
         Width="240" Height="320"
         Left="120" Top="120">
@@ -33,8 +34,10 @@
             </Grid>
         </Border>
 
-        <!-- 展开态：完整面板 -->
+        <!-- 展开态：完整面板（Viewbox 等比缩放内容：窗口可拖角放大，排版不混乱） -->
+        <Viewbox x:Name="ExpandedScaler" Stretch="Uniform">
         <Border x:Name="ExpandedView"
+                Width="240" Height="320"
                 CornerRadius="12"
                 Background="{DynamicResource Brush.WindowBg}"
                 BorderBrush="{DynamicResource Brush.Border}"
@@ -95,13 +98,18 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- 日期行 + 查看熟词 -->
+                        <!-- 日期行 + 查看已学 / 查看熟词 -->
                         <Grid Grid.Row="0" Margin="0,2,0,10">
                             <TextBlock x:Name="HomeDateText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}"
                                        VerticalAlignment="Center"/>
-                            <Button x:Name="KnownWordsButton" Content="查看熟词" FontSize="10" Padding="8,3"
-                                    HorizontalAlignment="Right" Background="{DynamicResource Brush.CardStrongBg}" Foreground="{DynamicResource Brush.Text.Primary}"
-                                    Click="KnownWords_Click"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="LearnedWordsButton" Content="查看已学" FontSize="10" Padding="8,3"
+                                        Background="{DynamicResource Brush.CardStrongBg}" Foreground="{DynamicResource Brush.Text.Primary}"
+                                        Click="LearnedWords_Click"/>
+                                <Button x:Name="KnownWordsButton" Content="查看熟词" FontSize="10" Padding="8,3" Margin="6,0,0,0"
+                                        Background="{DynamicResource Brush.CardStrongBg}" Foreground="{DynamicResource Brush.Text.Primary}"
+                                        Click="KnownWords_Click"/>
+                            </StackPanel>
                         </Grid>
 
                         <!-- 学习 / 复习 卡片 -->
@@ -155,7 +163,10 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" Grid.Column="0">
-                                        <TextBlock x:Name="SpellingText" Text="word" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}"/>
+                                        <TextBox x:Name="SpellingText" Text="word" FontSize="22" FontWeight="Bold"
+                                                 Foreground="{DynamicResource Brush.Text.Primary}"
+                                                 Style="{StaticResource SelectableTextStyle}" MinWidth="40"
+                                                 HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                         <Button x:Name="AudioButton" Content="🔊" Width="24" Height="24" Padding="0"
                                                 Background="Transparent" Foreground="{DynamicResource Brush.IconFg}" FontSize="13"
                                                 VerticalAlignment="Center" Margin="8,0,0,0"
@@ -173,13 +184,17 @@
                                         </Button.Template>
                                     </Button>
                                 </Grid>
-                                <TextBlock x:Name="PhoneticText" Text="/wɜːd/" FontSize="12" Foreground="{DynamicResource Brush.Text.Muted}" Margin="0,2,0,0"/>
+                                <TextBox x:Name="PhoneticText" Text="/wɜːd/" FontSize="12" Foreground="{DynamicResource Brush.Text.Muted}" Margin="0,2,0,0"
+                                         Style="{StaticResource SelectableTextStyle}" TextWrapping="NoWrap"
+                                         HorizontalAlignment="Left"/>
                                 <!-- 语素拆分：一行小字，跟在音标后（无标题），无可拆分时隐藏 -->
-                                <TextBlock x:Name="MorphText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" TextWrapping="Wrap" Margin="0,3,0,0" Visibility="Collapsed"/>
+                                <TextBox x:Name="MorphText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,3,0,0"
+                                         Style="{StaticResource SelectableTextStyle}" Visibility="Collapsed"/>
                                 <TextBlock x:Name="PassText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,4,0,0"/>
 
                                 <Border x:Name="MeaningBox" Background="{DynamicResource Brush.CardStrongBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0">
-                                    <TextBlock x:Name="MeaningText" Text="" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" TextWrapping="Wrap"/>
+                                    <TextBox x:Name="MeaningText" Text="" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}"
+                                             Style="{StaticResource SelectableTextStyle}"/>
                                 </Border>
 
                                 <!-- 详情 Tab：例句 / 派生 / 词根 / 词源（恒显示，无数据的板块内容显示"暂无"） -->
@@ -197,29 +212,33 @@
                                 <Border x:Name="ExampleBox" Background="{DynamicResource Brush.CardBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" Visibility="Collapsed">
                                     <StackPanel>
                                         <TextBlock x:Name="ExampleEmptyText" Text="暂无例句" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Visibility="Collapsed"/>
-                                        <ItemsControl x:Name="ExamplesList" Margin="0,2,0,0"/>
+                                        <StackPanel x:Name="ExamplesList" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Border>
 
                                 <Border x:Name="DervBox" Background="{DynamicResource Brush.CardBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" Visibility="Collapsed">
                                     <StackPanel>
                                         <TextBlock x:Name="DervEmptyText" Text="暂无派生词" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="DervText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Muted}" TextWrapping="Wrap"/>
+                                        <TextBox x:Name="DervText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Muted}"
+                                                 Style="{StaticResource SelectableTextStyle}"/>
                                     </StackPanel>
                                 </Border>
 
                                 <Border x:Name="RootBox" Background="{DynamicResource Brush.CardBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" Visibility="Collapsed">
                                     <StackPanel>
                                         <TextBlock x:Name="RootEmptyText" Text="暂无词根信息" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="RootText" Text="" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="FamilyText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        <TextBox x:Name="RootText" Text="" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}"
+                                                 Style="{StaticResource SelectableTextStyle}"/>
+                                        <RichTextBox x:Name="FamilyText" FontSize="11" Foreground="{DynamicResource Brush.Text.Muted}"
+                                                     Style="{StaticResource SelectableRichStyle}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </Border>
 
                                 <Border x:Name="EtymBox" Background="{DynamicResource Brush.CardBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" Visibility="Collapsed">
                                     <StackPanel>
                                         <TextBlock x:Name="EtymEmptyText" Text="暂无词源" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="EtymologyText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" TextWrapping="Wrap"/>
+                                        <TextBox x:Name="EtymologyText" Text="" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}"
+                                                 Style="{StaticResource SelectableTextStyle}"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -292,6 +311,76 @@
                                                 </Grid>
 
                                                 <!-- 详情区（手风琴展开，仅音标 + 释义） -->
+                                                <StackPanel>
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="StackPanel">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </StackPanel.Style>
+
+                                                    <TextBlock Text="{Binding PhoneticDisplay}" FontSize="12" Foreground="{DynamicResource Brush.Text.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+
+                                                    <Border Background="{DynamicResource Brush.CardStrongBg}" CornerRadius="6" Padding="8,6" Margin="0,6,0,0">
+                                                        <TextBlock Text="{Binding DefinitionsDisplay}" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" TextWrapping="Wrap"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <!-- ============ 已学单词 ============ -->
+                    <Grid x:Name="LearnedView" Visibility="Collapsed" Margin="14,6,12,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="LearnedTitleText" Text="已学单词" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6"/>
+                        <ListBox x:Name="LearnedList" Grid.Row="1"
+                                 Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Visible">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <ContentPresenter/>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                        <Border Background="{DynamicResource Brush.CardBg}" CornerRadius="8" Margin="0,3" Padding="8,6">
+                                            <StackPanel>
+                                                <!-- 头部行：单词 + 播放（点击单词区展开/收起） -->
+                                                <Grid MouseLeftButtonUp="LearnedRow_Toggle" Background="Transparent" Cursor="Hand">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Word.Spelling}" FontSize="13" Foreground="{DynamicResource Brush.Text.Primary}" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                    <Button Grid.Column="1" Content="🔊" Width="22" Height="22" Padding="0" FontSize="11"
+                                                            Background="Transparent" Foreground="{DynamicResource Brush.IconFg}" VerticalAlignment="Center" Margin="4,0,2,0"
+                                                            Click="LearnedAudio_Click" ToolTip="发音"/>
+                                                </Grid>
+
+                                                <!-- 详情区（手风琴展开，音标 + 释义） -->
                                                 <StackPanel>
                                                     <StackPanel.Style>
                                                         <Style TargetType="StackPanel">
@@ -398,5 +487,20 @@
                 </Grid>
             </Grid>
         </Border>
+        </Viewbox>
+
+        <!-- 四角等比例缩放手柄（展开态可见；完全透明只留命中区域，悬停显示 Windows 缩放光标，按住拖动等比缩放窗口） -->
+        <Thumb x:Name="ResizeHandleTL" Width="12" Height="12" Panel.ZIndex="10" Style="{StaticResource ResizeHandleStyle}"
+               HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="SizeNWSE"
+               DragDelta="ResizeTL_DragDelta" DragCompleted="Resize_DragCompleted" Visibility="Visible"/>
+        <Thumb x:Name="ResizeHandleTR" Width="12" Height="12" Panel.ZIndex="10" Style="{StaticResource ResizeHandleStyle}"
+               HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="SizeNESW"
+               DragDelta="ResizeTR_DragDelta" DragCompleted="Resize_DragCompleted" Visibility="Visible"/>
+        <Thumb x:Name="ResizeHandleBL" Width="12" Height="12" Panel.ZIndex="10" Style="{StaticResource ResizeHandleStyle}"
+               HorizontalAlignment="Left" VerticalAlignment="Bottom" Cursor="SizeNESW"
+               DragDelta="ResizeBL_DragDelta" DragCompleted="Resize_DragCompleted" Visibility="Visible"/>
+        <Thumb x:Name="ResizeHandleBR" Width="12" Height="12" Panel.ZIndex="10" Style="{StaticResource ResizeHandleStyle}"
+               HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
+               DragDelta="ResizeBR_DragDelta" DragCompleted="Resize_DragCompleted" Visibility="Visible"/>
     </Grid>
 </Window>

@@ -196,6 +196,24 @@ public sealed class ProgressRepository : IDisposable
         return list;
     }
 
+    /// <summary>已学单词（学完三遍、进入复习队列 = memory_states 有记录）。
+    /// 按 memory_states.id（自增 = 首次完成学习的先后）排序：最先学的在最上面。</summary>
+    public IReadOnlyList<Word> GetLearnedWords()
+    {
+        var list = new List<Word>();
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT w.id, w.spelling, w.phonetic_uk, w.phonetic_us,
+                   w.definitions, w.examples, w.mnemonics, w.audio_path, w.freq_rank, w.root_id
+            FROM memory_states ms JOIN words w ON w.id = ms.word_id
+            ORDER BY ms.id
+            """;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            list.Add(ReadWord(reader));
+        return list;
+    }
+
     /// <summary>到期复习词（memory_states.due_at &lt;= today 且未标记熟词），返回完整 Word。</summary>
     public IReadOnlyList<Word> GetDueReviewWords(string today)
     {

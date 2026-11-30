@@ -27,6 +27,7 @@ except Exception:
 BOOKS = [
     ("cet4", "四级核心"),
     ("cet6", "六级核心"),
+    ("ky", "考研核心"),
     ("ielts", "雅思核心"),
     ("toefl", "托福核心"),
 ]
