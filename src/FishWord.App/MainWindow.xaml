@@ -407,38 +407,47 @@
                     </Grid>
 
                     <!-- ============ 设置 ============ -->
-                    <Grid x:Name="SettingsView" Visibility="Collapsed" Margin="14,6,14,14">
+                    <Grid x:Name="SettingsView" Visibility="Collapsed" Margin="14,6,12,14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
-                            <TextBlock Text="每日学习数量" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,16">
-                                <Button x:Name="GoalMinusButton" Content="−" Width="30" Height="30" FontSize="16" Padding="0"
+                            <TextBlock Text="每日学习数量" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                <Button x:Name="GoalMinusButton" Content="−" Width="24" Height="24" FontSize="13" Padding="0"
                                         Click="GoalMinus_Click"/>
-                                <TextBlock x:Name="GoalText" Text="10" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}"
-                                           Margin="18,0" VerticalAlignment="Center"/>
-                                <Button x:Name="GoalPlusButton" Content="＋" Width="30" Height="30" FontSize="16" Padding="0"
+                                <TextBlock x:Name="GoalText" Text="10" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}"
+                                           Margin="12,0" VerticalAlignment="Center"/>
+                                <Button x:Name="GoalPlusButton" Content="＋" Width="24" Height="24" FontSize="13" Padding="0"
                                         Click="GoalPlus_Click"/>
                             </StackPanel>
 
-                            <TextBlock Text="收起快捷键" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,16">
-                                <Border Background="{DynamicResource Brush.CardStrongBg}" CornerRadius="6" Padding="12,6">
-                                    <TextBlock x:Name="HotKeyText" Text="Ctrl+Alt+W" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}"/>
+                            <TextBlock Text="收起快捷键" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                <Border Background="{DynamicResource Brush.CardStrongBg}" CornerRadius="6" Padding="10,4">
+                                    <TextBlock x:Name="HotKeyText" Text="Ctrl+Alt+W" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}"/>
                                 </Border>
                                 <Button x:Name="HotKeyButton" Content="设置" FontSize="10" Padding="8,3" Margin="8,0,0,0"
                                         Click="HotKey_Click"/>
                             </StackPanel>
 
-                            <TextBlock Text="主题" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <TextBlock Text="主题" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button x:Name="DarkThemeButton" Content="深色" FontSize="10" Padding="10,3"
                                         Style="{StaticResource DetailTabButtonStyle}" Click="DarkTheme_Click"/>
                                 <Button x:Name="LightThemeButton" Content="浅色" FontSize="10" Padding="10,3"
                                         Style="{StaticResource DetailTabButtonStyle}" Margin="4,0,0,0" Click="LightTheme_Click"/>
                             </StackPanel>
 
-                            <Button x:Name="SaveSettingsButton" Content="保存" Margin="0,8,0,0"
+                            <TextBlock Text="关于" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <TextBlock x:Name="VersionText" Text="版本 1.2.0" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center"/>
+                                <Button x:Name="CheckUpdateButton" Content="检查更新" FontSize="10" Padding="10,3" Margin="10,0,0,0"
+                                        Click="CheckUpdate_Click"/>
+                            </StackPanel>
+
+                            <Button x:Name="SaveSettingsButton" Content="保存" Margin="0,6,0,0"
                                     Click="SaveSettings_Click"/>
                         </StackPanel>
+                        </ScrollViewer>
                     </Grid>
 
                     <!-- ============ 词书选择 ============ -->

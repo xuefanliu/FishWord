@@ -74,6 +74,7 @@ public partial class MainWindow : Window
     private int _currentBookId = 1;
     private IReadOnlyList<BookInfo> _books = Array.Empty<BookInfo>();
     private DispatcherTimer? _dayTimer;
+    private string? _lastUpdateCheckDate; // 自动更新检测去重（每天一次）
 
     [DllImport("user32.dll")]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -164,8 +165,10 @@ public partial class MainWindow : Window
             ApplyTheme(_progressRepo.GetSetting("theme") ?? "dark");
             UpdateThemeButtons();
             RestoreWindowSize();
+            VersionText.Text = $"版本 {UpdateService.CurrentVersion}";
 
             ShowHome();
+            _ = CheckUpdateAsync();
         }
         catch (Exception ex)
         {
@@ -280,6 +283,91 @@ public partial class MainWindow : Window
         _scheduler = null;
         _reviewScheduler = null;
         ShowHome();
+        _ = CheckUpdateAsync(); // 跨天顺带检测一次更新
+    }
+
+    /// <summary>自动更新检测（启动 + 每日跨天触发一次，网络失败静默）。</summary>
+    private async Task CheckUpdateAsync()
+    {
+        string today = DateTime.Now.ToString("yyyy-MM-dd");
+        if (_lastUpdateCheckDate == today)
+            return;
+        _lastUpdateCheckDate = today;
+
+        var info = await UpdateService.CheckLatestAsync();
+        if (info is null)
+            return;
+        if (!UpdateService.IsNewer(UpdateService.CurrentVersion, info.Version))
+            return;
+
+        // 策略：patch（同 minor）静默更新；minor/major 弹提示让用户确认
+        bool silent = IsSameMinor(UpdateService.CurrentVersion, info.Version);
+        if (!silent)
+        {
+            var r = MessageBox.Show($"发现新版本 {info.Tag}，是否立即更新？", "FishWord",
+                MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (r != MessageBoxResult.Yes)
+                return;
+        }
+
+        await DownloadAndInstallAsync(info);
+    }
+
+    /// <summary>下载安装包 → SHA256 校验 → 拉起 updater（自动/手动更新共用）。</summary>
+    private async Task DownloadAndInstallAsync(ReleaseInfo info)
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), "FishWord", info.AssetName);
+        try { Directory.CreateDirectory(Path.GetDirectoryName(tmp)!); } catch { return; }
+        if (!await UpdateService.DownloadAsync(info.AssetUrl, tmp))
+            return;
+        if (!UpdateService.VerifySha256(tmp, info.DigestSha256))
+        {
+            try { File.Delete(tmp); } catch { }
+            return;
+        }
+
+        if (UpdateService.LaunchUpdater(tmp))
+            ExitApplication(); // 统一退出（含托盘 dispose）
+    }
+
+    /// <summary>手动检查更新：有新版弹窗确认后更新；无新版/失败给提示。</summary>
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButton.Content = "检查中…";
+        try
+        {
+            var info = await UpdateService.CheckLatestAsync();
+            if (info is null)
+            {
+                MessageBox.Show("检查更新失败，请检查网络后重试。", "FishWord",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (!UpdateService.IsNewer(UpdateService.CurrentVersion, info.Version))
+            {
+                MessageBox.Show("已经是最新版本了。", "FishWord",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var r = MessageBox.Show($"发现新版本 {info.Tag}，是否立即更新？", "FishWord",
+                MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (r != MessageBoxResult.Yes)
+                return;
+            await DownloadAndInstallAsync(info);
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+            CheckUpdateButton.Content = "检查更新";
+        }
+    }
+
+    private static bool IsSameMinor(string current, string latest)
+    {
+        var c = current.Split('.');
+        var l = latest.Split('.');
+        return c.Length >= 2 && l.Length >= 2 && c[0] == l[0] && c[1] == l[1];
     }
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -727,7 +815,8 @@ public partial class MainWindow : Window
         // 补位：追加 1 个新词（不在队列且非熟词）
         var passes = _progressRepo.GetDailyPasses(_today);
         var knownIds = _progressRepo.GetKnownWordIds();
-        var newWord = _bookWords?.FirstOrDefault(w => !passes.ContainsKey(w.Id) && !knownIds.Contains(w.Id));
+        var learnedIds = _progressRepo.GetLearnedWordIds();
+        var newWord = _bookWords?.FirstOrDefault(w => !passes.ContainsKey(w.Id) && !knownIds.Contains(w.Id) && !learnedIds.Contains(w.Id));
         if (newWord is not null)
         {
             _progressRepo.EnqueueStudyWord(_today, newWord.Id, false);

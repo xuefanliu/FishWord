@@ -5,7 +5,9 @@
 ; make_release.py 会通过 /D 参数传入路径；手动编译时用默认值（开发仓库 dist/ 下）。
 
 #define MyAppName "FishWord"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+#define MyAppVersion "1.1.0"
+#endif
 #define MyAppPublisher "FishWord"
 #define MyAppExeName "FishWord.App.exe"
 
@@ -21,7 +23,7 @@ AppId={{8F4E2C91-6B7D-4A1E-9C3F-2D5A7B1E4F08}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\FishWord
+DefaultDirName={localappdata}\Programs\FishWord
 DefaultGroupName=FishWord
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}

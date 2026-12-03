@@ -33,6 +33,7 @@ EXCLUDE = {".pdb"}  # 打包排除符号文件
 def main():
     ap = argparse.ArgumentParser(description="组装便携版 zip（覆盖更新策略）")
     ap.add_argument("--publish", default="src/FishWord.App/bin/Release/net9.0-windows/win-x64/publish")
+    ap.add_argument("--updater", default=None, help="updater.exe 路径（随程序一起分发，可选）")
     ap.add_argument("--release-db", default="resources/fishword_release.db")
     ap.add_argument("--basic505", default="resources/basic_505.json")
     ap.add_argument("--audio", default="resources/audio")
@@ -51,6 +52,11 @@ def main():
         shutil.copy2(os.path.join(args.publish, f), os.path.join(root, f))
         n += 1
     print(f"publish 产物拷贝 {n} 个文件")
+
+    # 1.5 updater（自动更新器，随程序一起分发）
+    if args.updater and os.path.exists(args.updater):
+        shutil.copy2(args.updater, os.path.join(root, "FishWord.Updater.exe"))
+        print("FishWord.Updater.exe 已就位")
 
     # 2. 发布库 + 505 名单
     os.makedirs(os.path.join(root, "resources"), exist_ok=True)

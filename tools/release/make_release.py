@@ -32,6 +32,19 @@ def run(cmd, desc):
         sys.exit(r.returncode)
 
 
+def write_version(version):
+    """把程序版本号写回 csproj 的 <Version>，保证安装器/客户端内置版本/发布 tag 三处一致。"""
+    import re
+    csproj = "src/FishWord.App/FishWord.App.csproj"
+    text = open(csproj, encoding="utf-8").read()
+    text, n = re.subn(r"<Version>.*?</Version>", f"<Version>{version}</Version>", text, count=1)
+    if n == 0:
+        print("警告：csproj 中未找到 <Version> 节点，请检查")
+        return
+    open(csproj, "w", encoding="utf-8", newline="\n").write(text)
+    print(f"程序版本号已写入 csproj：{version}")
+
+
 def find_iscc():
     candidates = [
         r"C:\Program Files\Inno Setup 7\ISCC.exe",
@@ -48,12 +61,16 @@ def find_iscc():
 def main():
     ap = argparse.ArgumentParser(description="一键打包发布产物（不执行 git 操作）")
     ap.add_argument("--dst", default="E:/Projects/FishWord-publish", help="发布仓库目录")
+    ap.add_argument("--version", default="1.2.0", help="发布版本号（写入安装器 AppVersion，与 GitHub tag 一致）")
     args = ap.parse_args()
     dst = args.dst.rstrip("/\\")
     py = sys.executable
 
     dist = os.path.join(dst, "dist")
     os.makedirs(dist, exist_ok=True)
+
+    # 0.5 程序版本号写回 csproj（安装器 /DMyAppVersion 与本步骤共用同一版本，三处一致）
+    write_version(args.version)
 
     # 1. logo 资产（logo.png 进发布集 docs/images，logo.ico 进程序 Assets）
     run([py, "tools/release/make_logo.py"], "生成 logo 资产")
@@ -74,6 +91,11 @@ def main():
     run(["dotnet", "publish", "src/FishWord.App/FishWord.App.csproj", "-c", "Release",
          "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true",
          "-v", "minimal", "--nologo"], "dotnet publish")
+
+    # 4.5 updater 发布（self-contained 单文件，随便携版/安装器一起分发）
+    run(["dotnet", "publish", "src/FishWord.Updater/FishWord.Updater.csproj", "-c", "Release",
+         "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true",
+         "-v", "minimal", "--nologo"], "dotnet publish updater")
 
     # 5. 打包前纯净性校验：发布目录里的发布库必须无任何用户数据残留（先验纯再打包）
     release_db = os.path.join(dst, "resources", "fishword.db")
@@ -96,6 +118,7 @@ def main():
     zip_out = os.path.join(dist, "FishWord-portable.zip")
     run([py, "tools/release/make_portable.py",
          "--publish", "src/FishWord.App/bin/Release/net9.0-windows/win-x64/publish",
+         "--updater", "src/FishWord.Updater/bin/Release/net9.0-windows/win-x64/publish/FishWord.Updater.exe",
          "--release-db", release_db,
          "--staging", staging, "--zip-out", zip_out], "便携版 zip")
 
@@ -106,7 +129,8 @@ def main():
               "\n安装：https://jrsoftware.org/isdl.php")
     else:
         run([iscc, "tools/release/FishWord-setup.iss",
-             f"/DSourceDir={staging}", f"/DOutputDir={dist}"], "安装器（Inno Setup）")
+             f"/DSourceDir={staging}", f"/DOutputDir={dist}",
+             f"/DMyAppVersion={args.version}"], "安装器（Inno Setup）")
 
     print("\n== 打包完成 ==")
     print(f"发布仓库目录：{dst}（发布集，git 手动提交）")
