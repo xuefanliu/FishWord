@@ -36,12 +36,15 @@ def main():
     ap.add_argument("--updater", default=None, help="updater.exe 路径（随程序一起分发，可选）")
     ap.add_argument("--release-db", default="resources/fishword_release.db")
     ap.add_argument("--basic505", default="resources/basic_505.json")
-    ap.add_argument("--audio", default="resources/audio")
+    ap.add_argument("--audio-pack", default="resources/audio-pack")
     ap.add_argument("--staging", required=True, help="便携版组装目录（gitignore 排除）")
     ap.add_argument("--zip-out", required=True, help="zip 输出路径（发布仓库 dist/ 下）")
     args = ap.parse_args()
 
     root = args.staging
+    # 清空旧 staging（避免上次打包的残留文件，如已被单文件化的 dll 混入 zip/安装器）
+    if os.path.exists(root):
+        shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root, exist_ok=True)
 
     # 1. publish 产物（exe + 原生 dll，覆盖拷贝）
@@ -64,10 +67,10 @@ def main():
     shutil.copy2(args.basic505, os.path.join(root, "resources", "basic_505.json"))
     print("resources/fishword.db + basic_505.json 已就位")
 
-    # 3. 音频（覆盖拷贝）
-    shutil.copytree(args.audio, os.path.join(root, "resources", "audio"), dirs_exist_ok=True)
-    n_audio = len(os.listdir(os.path.join(root, "resources", "audio")))
-    print(f"resources/audio/ 已就位（{n_audio} 个文件）")
+    # 3. 音频包（26 zip + manifest，原样分发，程序增量解压）
+    shutil.copytree(args.audio_pack, os.path.join(root, "resources", "audio-pack"), dirs_exist_ok=True)
+    n_pack = len([f for f in os.listdir(os.path.join(root, "resources", "audio-pack")) if f.endswith(".zip")])
+    print(f"resources/audio-pack/ 已就位（{n_pack} 个 zip）")
 
     # 4. 打 zip（覆盖旧 zip 文件）
     os.makedirs(os.path.dirname(args.zip_out), exist_ok=True)

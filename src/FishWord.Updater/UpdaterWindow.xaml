@@ -1,0 +1,29 @@
+<Window x:Class="FishWord.Updater.UpdaterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" Width="340" Height="130"
+        Topmost="True" ShowInTaskbar="True">
+    <Border CornerRadius="10" Background="#F21B2A3A" BorderBrush="#664E8CFF" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="30"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <!-- 标题栏：可拖拽 + 最小化（无关闭，防止中断损坏） -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <TextBlock Text="FishWord 更新" Foreground="#A9B8CC" FontSize="12" FontWeight="Bold"
+                           Margin="12,0,0,0" VerticalAlignment="Center"/>
+                <Button x:Name="MinButton" Content="—" Width="30" Height="30" FontSize="14"
+                        HorizontalAlignment="Right" Background="Transparent" Foreground="#C6D0DC"
+                        BorderThickness="0" Padding="0" Cursor="Hand" Click="MinButton_Click" ToolTip="最小化"/>
+            </Grid>
+            <!-- 内容 -->
+            <StackPanel Grid.Row="1" Margin="14,0,14,14">
+                <TextBlock x:Name="StatusText" Text="正在下载更新..." Foreground="#E6EDF3" FontSize="12" TextWrapping="Wrap"/>
+                <ProgressBar x:Name="Progress" Height="4" Margin="0,10,0,0" Minimum="0" Maximum="100" Value="0"
+                             Foreground="#4E8CFF" Background="#22000000" BorderThickness="0"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

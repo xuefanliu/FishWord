@@ -44,14 +44,18 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\FishWord.App.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\FishWord.Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\resources\fishword.db"; DestDir: "{app}\resources"; Flags: ignoreversion
+Source: "{#SourceDir}\resources\basic_505.json"; DestDir: "{app}\resources"; Flags: ignoreversion
+Source: "{#SourceDir}\resources\audio-pack\*"; DestDir: "{app}\resources\audio-pack"; Flags: ignoreversion nocompression
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall
 
 [Code]
 // 安装文件前把旧版 db 备份为 .legacy-backup：

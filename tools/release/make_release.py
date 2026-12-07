@@ -112,6 +112,10 @@ def main():
          release_db],
         "纯净性校验（发布库用户数据残留 = 0）")
 
+    # 5.5 音频包（26 个首字母 zip + audio-manifest.json，程序按哈希增量解压）
+    run([py, "tools/build_audio_pack.py", "--audio", "resources/audio", "--out", "resources/audio-pack"],
+        "音频打包（26 zip + manifest）")
+
     # 6. 便携版 zip（组装目录在发布仓库 dist/_portable，zip 输出到发布仓库 dist/）
     #    打包源全部取自发布目录（发布库 = 发布目录 resources/fishword.db，步骤 3 同步的纯净库）
     staging = os.path.join(dist, "_portable", "FishWord")

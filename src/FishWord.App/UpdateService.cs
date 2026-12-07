@@ -122,8 +122,10 @@ public static class UpdateService
         }
     }
 
-    /// <summary>拉起 updater（等待退出→静默装→重启）。返回是否成功拉起；由调用方负责退出主程序。</summary>
-    public static bool LaunchUpdater(string setupPath)
+    /// <summary>拉起 updater（等待退出→静默装→重启）。返回是否成功拉起；由调用方负责退出主程序。
+    /// updater 复制到临时目录再运行：安装器会覆盖安装目录里的 FishWord.Updater.exe，
+    /// 若直接运行安装目录里的 updater，其 exe 会被自身进程占用导致 DeleteFile 拒绝访问。</summary>
+    public static bool LaunchUpdater(string assetUrl, string tag)
     {
         string? updater = Path.Combine(AppContext.BaseDirectory, "FishWord.Updater.exe");
         string mainExe = Environment.ProcessPath ?? "";
@@ -131,10 +133,10 @@ public static class UpdateService
             return false;
         try
         {
-            Process.Start(new ProcessStartInfo(updater, $"\"{setupPath}\" \"{mainExe}\"")
+            // 直接从安装目录运行 updater（不复制到 %TEMP%：单文件 WPF 从临时目录运行会卡在 Application 初始化）
+            Process.Start(new ProcessStartInfo(updater, $"\"{assetUrl}\" \"{tag}\" \"{mainExe}\"")
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                UseShellExecute = true,
             });
             return true;
         }

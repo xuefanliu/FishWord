@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace FishWord.App;
@@ -76,7 +78,7 @@ public static class ResourceLocator
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(user)!);
                 File.Copy(seed, user, overwrite: false);
-                CopySeedAudio();
+                EnsureAudio();
                 Log($"Find(db): 副本缺失，已从种子 {seed} 复制");
                 return File.Exists(user) ? user : null;
             }
@@ -85,6 +87,17 @@ public static class ResourceLocator
                 Log($"Find(db): 复制失败 → 返回 null：{ex.Message}");
                 return null; // 复制失败：明确失败，绝不回退读种子
             }
+        }
+
+        // 音频：安装目录（解压后的 mp3）优先，AppData 回退（老用户 Program Files 不可写），种子回退
+        if (relativePath.Replace('\\', '/').StartsWith("resources/audio/", StringComparison.Ordinal))
+        {
+            var seedAudio = FindSeed(relativePath);
+            if (seedAudio is not null && File.Exists(seedAudio))
+                return seedAudio;
+            if (File.Exists(user))
+                return user;
+            return null;
         }
 
         // 其他资源：用户目录优先，回退程序目录种子（只读使用）
@@ -116,7 +129,7 @@ public static class ResourceLocator
         {
             Log("EnsureUserData: 用户副本不存在，从种子复制");
             File.Copy(seedDb, dataDb);
-            CopySeedAudio();
+            EnsureAudio();
             return;
         }
 
@@ -127,8 +140,9 @@ public static class ResourceLocator
         {
             Log("EnsureUserData: 种子版本更新，开始迁移");
             MigrateUserData(dataDb, seedDb);
-            CopySeedAudio(); // 词库升级时音频也覆盖更新
         }
+        // 音频增量解压：幂等（哈希对比只解压变化的 zip），每次启动都执行
+        EnsureAudio();
         // 注：旧版数据找回（RecoverLegacyData）已于 2026-11-27 移除——所有旧版用户已迁移完成，
         // 新版严格读写 AppData 副本；应急恢复走 tools/merge_legacy_db.py 手动工具。
     }
@@ -206,11 +220,148 @@ public static class ResourceLocator
         try { File.Delete(path); } catch { /* 忽略 */ }
     }
 
-    private static void CopySeedAudio()
+    /// <summary>音频增量解压：按 manifest 哈希对比，只解压变化的 zip。
+    /// 优先解压到安装目录（可写）；安装目录不可写（老用户 Program Files）则回退 AppData。
+    /// 解压到安装目录成功时，清理老用户 AppData 里的旧 mp3 副本。</summary>
+    private static void EnsureAudio()
     {
-        var seedAudio = FindSeed("resources/audio");
-        if (seedAudio is not null)
-            CopyDirectory(seedAudio, Path.Combine(DataDir, "audio"));
+        var packDir = FindSeed("resources/audio-pack");
+        if (packDir is null)
+            return;
+
+        var manifestPath = Path.Combine(packDir, "audio-manifest.json");
+        if (!File.Exists(manifestPath))
+            return;
+
+        AudioManifest? manifest;
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            manifest = JsonSerializer.Deserialize<AudioManifest>(File.ReadAllText(manifestPath), opts);
+        }
+        catch (Exception ex)
+        {
+            Log($"EnsureAudio: manifest 解析失败：{ex.Message}");
+            return;
+        }
+        if (manifest?.Packs is null || manifest.Packs.Count == 0)
+            return;
+
+        string baseDir = AppContext.BaseDirectory;
+        bool useInstallDir = IsWritable(baseDir);
+        string audioDir = useInstallDir
+            ? Path.Combine(baseDir, "resources", "audio")
+            : Path.Combine(DataDir, "audio");
+
+        var statePath = Path.Combine(audioDir, ".audio-state.json");
+        var state = LoadAudioState(statePath);
+
+        Directory.CreateDirectory(audioDir);
+        bool changed = false;
+        foreach (var (name, info) in manifest.Packs)
+        {
+            if (info?.Sha256 is null)
+                continue;
+            if (state.TryGetValue(name, out var oldSha) && oldSha == info.Sha256)
+                continue;
+            var zipPath = Path.Combine(packDir, name);
+            if (!File.Exists(zipPath))
+                continue;
+            try
+            {
+                ExtractZipOverwrite(zipPath, audioDir);
+                state[name] = info.Sha256;
+                changed = true;
+                Log($"EnsureAudio: 解压 {name}");
+            }
+            catch (Exception ex)
+            {
+                Log($"EnsureAudio: 解压 {name} 失败：{ex.Message}");
+            }
+        }
+
+        if (changed)
+            SaveAudioState(statePath, state);
+
+        if (useInstallDir)
+            CleanupLegacyAppDataAudio();
+    }
+
+    private static bool IsWritable(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, ".write-test");
+            File.WriteAllText(probe, "x");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Dictionary<string, string> LoadAudioState(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? new();
+        }
+        catch { }
+        return new();
+    }
+
+    private static void SaveAudioState(string path, Dictionary<string, string> state)
+    {
+        try
+        {
+            File.WriteAllText(path, JsonSerializer.Serialize(state));
+        }
+        catch { }
+    }
+
+    private static void ExtractZipOverwrite(string zipPath, string destDir)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        foreach (var entry in zip.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name))
+                continue;
+            var target = Path.Combine(destDir, entry.Name);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            entry.ExtractToFile(target, overwrite: true);
+        }
+    }
+
+    /// <summary>清理老用户 AppData 里的旧音频副本（此前从安装目录全量复制来的 mp3）。</summary>
+    private static void CleanupLegacyAppDataAudio()
+    {
+        var legacy = Path.Combine(DataDir, "audio");
+        if (!Directory.Exists(legacy))
+            return;
+        try
+        {
+            Directory.Delete(legacy, recursive: true);
+            Log("EnsureAudio: 已清理 AppData 旧音频副本");
+        }
+        catch (Exception ex)
+        {
+            Log($"EnsureAudio: 清理 AppData 音频副本失败：{ex.Message}");
+        }
+    }
+
+    private sealed class AudioManifest
+    {
+        public int Version { get; set; }
+        public Dictionary<string, AudioPackInfo?>? Packs { get; set; }
+    }
+
+    private sealed class AudioPackInfo
+    {
+        public string? Sha256 { get; set; }
+        public int Count { get; set; }
     }
 
     /// <summary>只在程序目录侧查找种子（不查用户数据目录，避免自引用）。</summary>

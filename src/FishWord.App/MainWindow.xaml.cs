@@ -310,24 +310,19 @@ public partial class MainWindow : Window
                 return;
         }
 
-        await DownloadAndInstallAsync(info);
+        LaunchUpdateAndExit(info);
     }
 
-    /// <summary>下载安装包 → SHA256 校验 → 拉起 updater（自动/手动更新共用）。</summary>
-    private async Task DownloadAndInstallAsync(ReleaseInfo info)
+    /// <summary>拉起 updater（下载 + 安装统一由 updater 进程完成，深色可拖拽/可最小化窗口）并退出主程序。</summary>
+    private void LaunchUpdateAndExit(ReleaseInfo info)
     {
-        string tmp = Path.Combine(Path.GetTempPath(), "FishWord", info.AssetName);
-        try { Directory.CreateDirectory(Path.GetDirectoryName(tmp)!); } catch { return; }
-        if (!await UpdateService.DownloadAsync(info.AssetUrl, tmp))
-            return;
-        if (!UpdateService.VerifySha256(tmp, info.DigestSha256))
+        if (!UpdateService.LaunchUpdater(info.AssetUrl, info.Tag))
         {
-            try { File.Delete(tmp); } catch { }
+            MessageBox.Show("无法启动更新程序（FishWord.Updater.exe 缺失），请手动重新安装最新版。", "FishWord",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-
-        if (UpdateService.LaunchUpdater(tmp))
-            ExitApplication(); // 统一退出（含托盘 dispose）
+        ExitApplication(); // 统一退出（含托盘 dispose）
     }
 
     /// <summary>手动检查更新：有新版弹窗确认后更新；无新版/失败给提示。</summary>
@@ -354,7 +349,7 @@ public partial class MainWindow : Window
                 MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (r != MessageBoxResult.Yes)
                 return;
-            await DownloadAndInstallAsync(info);
+            LaunchUpdateAndExit(info);
         }
         finally
         {
@@ -1766,5 +1761,9 @@ public partial class MainWindow : Window
         _trayIcon?.Dispose();
         _trayIcon = null;
         Application.Current.Shutdown();
+        // 兜底：Shutdown 为异步触发，单文件/后台任务可能延迟进程退出，
+        // 导致更新安装器覆盖文件时报「文件被占用」。这里强制立即结束进程
+        // （Window_Closing 已同步执行 SaveWindowSize，数据已保存）。
+        Environment.Exit(0);
     }
 }
